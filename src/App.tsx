@@ -72,6 +72,14 @@ function App() {
     checkForUpdates();
   }, []);
 
+  useEffect(() => {
+    if (!loggedInAs) {
+      setOpenModal((modal) =>
+        modal === "certificates" || modal === "appids" ? null : modal,
+      );
+    }
+  }, [loggedInAs]);
+
   const shortcutLabel = useCallback(
     (mac: string, windows: string, linux?: string) => {
       if (platform === "mac") return mac;
@@ -418,12 +426,15 @@ function App() {
         </section>
       </div>
       <Modal
-        isOpen={openModal === "certificates"}
+        isOpen={loggedInAs !== null && openModal === "certificates"}
         close={() => setOpenModal(null)}
       >
         <Certificates />
       </Modal>
-      <Modal isOpen={openModal === "appids"} close={() => setOpenModal(null)}>
+      <Modal
+        isOpen={loggedInAs !== null && openModal === "appids"}
+        close={() => setOpenModal(null)}
+      >
         <AppIds />
       </Modal>
       <Modal isOpen={openModal === "pairing"} close={() => setOpenModal(null)}>

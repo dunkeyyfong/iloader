@@ -85,6 +85,12 @@ impl From<Report> for AppError {
                         }
                     },
                     &SideloadError::DeveloperError(code, _) => match code {
+                        4550 => {
+                            return AppError::Developer(
+                                "The selected developer team requires its Account Holder to accept the latest Apple Developer Program License Agreement. Select another available team or contact the Account Holder. (Apple developer error 4550)"
+                                    .into(),
+                            );
+                        }
                         1102 => return AppError::Underage(report_str),
                         _ => {
                             return AppError::Developer(report_str);
@@ -117,5 +123,24 @@ impl From<Report> for AppError {
         }
 
         AppError::Misc(report_str)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn developer_error_4550_explains_the_agreement_and_keeps_apple_error() {
+        let report = rootcause::report!(SideloadError::DeveloperError(
+            4550,
+            "Membership resource unavailable".into(),
+        ));
+        let error = AppError::from(report.into_dynamic());
+        assert!(matches!(error, AppError::Developer(_)));
+        let message = error.to_string();
+        assert!(message.contains("Account Holder"));
+        assert!(message.contains("Select another available team"));
+        assert!(message.contains("4550"));
     }
 }
