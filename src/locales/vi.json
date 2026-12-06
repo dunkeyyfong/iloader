@@ -51,7 +51,7 @@
     "logged_in_as": "Đã được đăng nhập với tài khoản",
     "select_team_title": "Chọn nhóm nhà phát triển Apple",
     "select_team_description": "Chọn nhóm nhà phát triển bạn muốn dùng để ký và cài đặt ứng dụng.",
-    "personal_team_availability": "Danh sách này do Apple cung cấp. Nếu Personal Team của bạn vắng mặt, nhóm đó hiện không khả dụng trong phiên này.",
+    "personal_team_availability": "Nếu Personal Team không xuất hiện, Apple chưa cung cấp nhóm đó trong phiên này.",
     "developer_team": "Nhóm nhà phát triển",
     "team_id": "ID nhóm",
     "team_type": "Loại nhóm",

@@ -52,7 +52,7 @@
     "logged_in_as": "Logged in as",
     "select_team_title": "Select Apple Developer Team",
     "select_team_description": "Choose the developer team you want to use for signing and installing applications.",
-    "personal_team_availability": "This list contains the teams Apple returned. If your Personal Team is missing, it is unavailable in this session.",
+    "personal_team_availability": "If your Personal Team is missing, Apple hasn’t made it available for this session.",
     "developer_team": "Developer Team",
     "team_id": "Team ID",
     "team_type": "Team type",

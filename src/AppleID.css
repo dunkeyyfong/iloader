@@ -1,3 +1,118 @@
+.developer-team-picker {
+  width: min(30rem, 100%);
+}
+
+.developer-team-header h2 {
+  margin: 0 0 0.4rem;
+}
+
+.developer-team-header p,
+.developer-team-hint {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.developer-team-list {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0.9rem 0 0.65rem;
+  padding: 3px;
+  border: 0;
+}
+
+.developer-team-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-surface);
+  cursor: pointer;
+}
+
+.developer-team-option:hover {
+  border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--glass-border));
+}
+
+.developer-team-option:has(:checked) {
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 13%, var(--glass-surface));
+}
+
+.developer-team-option:has(:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.developer-team-option input {
+  margin: 0.24rem 0 0;
+  accent-color: var(--accent-primary);
+}
+
+.developer-team-details {
+  display: grid;
+  gap: 0.12rem;
+  overflow-wrap: anywhere;
+}
+
+.developer-team-metadata,
+.developer-team-hint,
+.developer-team-status {
+  font-size: 0.82rem;
+}
+
+.developer-team-metadata {
+  color: var(--text-muted);
+}
+
+.developer-team-metadata code {
+  margin-inline-start: 0.25em;
+  color: var(--text);
+  font-size: inherit;
+}
+
+.developer-team-status {
+  max-width: 7em;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+
+.developer-team-status-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.developer-team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.developer-team-actions button {
+  min-width: 6rem;
+}
+
+.developer-team-actions .developer-team-continue:enabled {
+  color: #fff;
+  background: var(--accent-secondary);
+  border-color: var(--accent-secondary);
+}
+
 .team-list {
   display: grid;
   gap: 0.5rem;

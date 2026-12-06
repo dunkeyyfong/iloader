@@ -360,43 +360,62 @@ export const AppleID = ({
         </form>
       </Modal>
       <Modal sizeFit isOpen={teamPrompt !== null} zIndex={2000}>
-        <h2>{t("apple_id.select_team_title")}</h2>
-        <p>{t("apple_id.select_team_description")}</p>
-        <p>{t("apple_id.personal_team_availability")}</p>
-        <div className="team-list" role="group" aria-label={t("apple_id.developer_team")}>
-          {teamPrompt?.data.map((team) => (
-            <label className="team-option" key={team.teamId}>
-              <input
-                type="radio"
-                name="developer-team"
-                value={team.teamId}
-                checked={selectedTeamId === team.teamId}
-                onChange={() => setSelectedTeamId(team.teamId)}
-              />
-              <span>
-                <strong>{team.name ?? t("apple_id.unknown")}</strong>
-                <span>{t("apple_id.team_id")} · {team.teamId}</span>
-                <span>{t("apple_id.team_type")} · {team.teamType ?? t("apple_id.unknown")}</span>
-                {team.status && <span>{t("apple_id.team_status")} · {team.status}</span>}
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="certs-buttons">
-          <button
-            className="action-button"
-            onClick={() => teamPrompt && respond("team-selection-response", teamPrompt.requestId, null)}
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            className="action-button primary"
-            disabled={!teamPrompt?.data.some((team) => team.teamId === selectedTeamId)}
-            onClick={() => teamPrompt && respond("team-selection-response", teamPrompt.requestId, selectedTeamId)}
-          >
-            {t("apple_id.continue")}
-          </button>
-        </div>
+        <section className="developer-team-picker" aria-labelledby="developer-team-title">
+          <header className="developer-team-header">
+            <h2 id="developer-team-title">{t("apple_id.select_team_title")}</h2>
+            <p>{t("apple_id.select_team_description")}</p>
+          </header>
+          <fieldset className="developer-team-list" aria-labelledby="developer-team-title">
+            {teamPrompt?.data.map((team) => (
+              <label className="developer-team-option" key={team.teamId}>
+                <input
+                  type="radio"
+                  name="developer-team"
+                  value={team.teamId}
+                  checked={selectedTeamId === team.teamId}
+                  onChange={() => setSelectedTeamId(team.teamId)}
+                />
+                <span className="developer-team-details">
+                  <strong>{team.name ?? t("apple_id.unknown")}</strong>
+                  <span className="developer-team-metadata">
+                    {team.teamType ?? t("apple_id.unknown")}
+                  </span>
+                  <span className="developer-team-metadata">
+                    {t("apple_id.team_id")} <code>{team.teamId}</code>
+                  </span>
+                </span>
+                {team.status && (
+                  <span className="developer-team-status">
+                    <span className="developer-team-status-label">{t("apple_id.team_status")}</span>
+                    {team.status}
+                  </span>
+                )}
+              </label>
+            ))}
+          </fieldset>
+          <p className="developer-team-hint">{t("apple_id.personal_team_availability")}</p>
+          <footer className="developer-team-actions">
+            <button
+              type="button"
+              className="developer-team-cancel"
+              onClick={() => {
+                if (teamPrompt) void respond("team-selection-response", teamPrompt.requestId, null);
+              }}
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="button"
+              className="developer-team-continue"
+              disabled={!teamPrompt?.data.some((team) => team.teamId === selectedTeamId)}
+              onClick={() => {
+                if (teamPrompt) void respond("team-selection-response", teamPrompt.requestId, selectedTeamId);
+              }}
+            >
+              {t("apple_id.continue")}
+            </button>
+          </footer>
+        </section>
       </Modal>
       <Modal sizeFit isOpen={certPrompt !== null} zIndex={2000}>
         <h2 className="cert-header">{t("apple_id.max_certs_title")}</h2>
