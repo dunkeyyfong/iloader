@@ -55,7 +55,10 @@ jobs:
 
       - name: Check Rust formatting
         working-directory: src-tauri
-        run: cargo fmt --check
+        run: |
+          cargo fmt --package iloader --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustfmt --edition 2024 --check vendor/isideload/src/sideload/builder.rs vendor/isideload/src/sideload/cert_identity.rs vendor/isideload/src/sideload/sideloader.rs
 
       - name: Check Rust compilation
         working-directory: src-tauri
