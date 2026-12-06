@@ -1,4 +1,5 @@
-use std::{path::PathBuf, sync::Mutex};
+use std::path::PathBuf;
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::{
     device::{DeviceInfoMutex, get_provider, get_provider_from_connection, get_usbmuxd},
@@ -12,43 +13,22 @@ use isideload::{
 };
 use tauri::{AppHandle, Manager, State, Window};
 
-pub type SideloaderMutex =
-    Mutex<Option<Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>>>;
+pub type SignedInSideloader = Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>;
+pub type SideloaderMutex = Mutex<Option<SignedInSideloader>>;
 
-pub struct SideloaderGuard<'a> {
-    state: &'a SideloaderMutex,
-    sideloader: Option<Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>>,
+pub fn lock_account(
+    state: &SideloaderMutex,
+) -> Result<MutexGuard<'_, Option<SignedInSideloader>>, AppError> {
+    state.try_lock().map_err(|_| {
+        AppError::Misc(
+            "Another Apple ID operation is in progress. Try again when it finishes.".into(),
+        )
+    })
 }
 
-impl<'a> SideloaderGuard<'a> {
-    pub fn take(state: &'a SideloaderMutex) -> Result<Self, AppError> {
-        let mut guard = state.lock().unwrap();
-        let sideloader = guard.take().ok_or(AppError::NotLoggedIn)?;
-        Ok(Self {
-            state,
-            sideloader: Some(sideloader),
-        })
-    }
-
-    pub fn get_mut(
-        &mut self,
-    ) -> &mut Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox> {
-        self.sideloader
-            .as_mut()
-            .expect("Sideloader should be present")
-    }
-}
-
-impl Drop for SideloaderGuard<'_> {
-    fn drop(&mut self) {
-        let mut guard = self.state.lock().unwrap();
-        *guard = self.sideloader.take();
-    }
-}
-
-pub async fn sideload(
+async fn sideload(
     device_state: State<'_, DeviceInfoMutex>,
-    sideloader_state: State<'_, SideloaderMutex>,
+    sideloader: &mut SignedInSideloader,
     app_path: String,
 ) -> Result<Option<SpecialApp>, AppError> {
     let device = {
@@ -61,10 +41,7 @@ pub async fn sideload(
 
     let provider = get_provider(&device.info).await?;
 
-    let mut sideloader = SideloaderGuard::take(&sideloader_state)?;
-
     let special = sideloader
-        .get_mut()
         .install_app(
             &provider,
             app_path.into(),
@@ -86,9 +63,11 @@ pub async fn sideload_operation(
 ) -> Result<(), AppError> {
     let op = Operation::new("sideload".to_string(), &window);
     op.start("install")?;
+    let mut account = op.fail_if_err("install", lock_account(&sideloader_state))?;
+    let sideloader = op.fail_if_err("install", account.as_mut().ok_or(AppError::NotLoggedIn))?;
     op.fail_if_err(
         "install",
-        sideload(device_state, sideloader_state, app_path).await,
+        sideload(device_state, sideloader, app_path).await,
     )?;
     op.complete("install")?;
     Ok(())
@@ -105,6 +84,8 @@ pub async fn install_sidestore_operation(
 ) -> Result<(), AppError> {
     let op = Operation::new("install_sidestore".to_string(), &window);
     op.start("download")?;
+    let mut account = op.fail_if_err("download", lock_account(&sideloader_state))?;
+    let sideloader = op.fail_if_err("download", account.as_mut().ok_or(AppError::NotLoggedIn))?;
     // TODO: Cache & check version to avoid re-downloading
     let (filename, url) = if live_container {
         if nightly {
@@ -146,12 +127,7 @@ pub async fn install_sidestore_operation(
     };
     op.fail_if_err(
         "install",
-        sideload(
-            device_state,
-            sideloader_state,
-            dest.to_string_lossy().to_string(),
-        )
-        .await,
+        sideload(device_state, sideloader, dest.to_string_lossy().to_string()).await,
     )?;
     op.move_on("install", "pairing")?;
     let sidestore_info = op.fail_if_err(

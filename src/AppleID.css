@@ -1,3 +1,24 @@
+.team-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 1rem 0;
+}
+
+.team-option {
+  display: flex;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  cursor: pointer;
+}
+
+.team-option span > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .credentials-container {
   display: flex;
   flex-direction: column;

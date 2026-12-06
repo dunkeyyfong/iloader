@@ -1,5 +1,6 @@
 import "./Certificates.css";
 import { invoke } from "@tauri-apps/api/core";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useError } from "../ErrorContext";
@@ -25,10 +26,12 @@ export const Certificates = () => {
     const promise = async () => {
       loadingRef.current = true;
       setLoading(true);
-      let certs = await invoke<Certificate[]>("get_certificates");
-      setCertificates(certs);
-      setLoading(false);
-      loadingRef.current = false;
+      try {
+        setCertificates(await invoke<Certificate[]>("get_certificates"));
+      } finally {
+        setLoading(false);
+        loadingRef.current = false;
+      }
     };
     toast.promise(promise, {
       loading: t("certificates.loading"),
@@ -39,10 +42,11 @@ export const Certificates = () => {
 
   const revokeCertificate = useCallback(
     async (serialNumber: string) => {
-      const promise = invoke<void>("revoke_certificate", {
-        serialNumber,
-      });
-      promise.then(loadCertificates);
+      if (!(await confirm(t("apple_id.confirm_certificate_revocation", { serialNumber })))) return;
+      const promise = async () => {
+        await invoke("revoke_certificate", { serialNumber });
+        await loadCertificates();
+      };
       toast.promise(promise, {
         loading: t("certificates.revoking"),
         success: t("certificates.revoked_success"),

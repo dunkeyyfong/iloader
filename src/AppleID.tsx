@@ -12,6 +12,23 @@ import { useTranslation } from "react-i18next";
 
 const storePromise = load("data.json");
 
+type DeveloperTeam = {
+  teamId: string;
+  name: string | null;
+  teamType: string | null;
+  status: string | null;
+};
+
+type AccountInfo = {
+  email: string;
+  team: DeveloperTeam;
+};
+
+type Prompt<T> = {
+  requestId: string;
+  data: T;
+};
+
 export const AppleID = ({
   loggedInAs,
   setLoggedInAs,
@@ -27,22 +44,29 @@ export const AppleID = ({
   const [emailInput, setEmailInput] = useState<string>("");
   const [passwordInput, setPasswordInput] = useState<string>("");
   const [saveCredentials, setSaveCredentials] = useState<boolean>(false);
-  const [tfaOpen, setTfaOpen] = useState<boolean>(false);
+  const [tfaRequestId, setTfaRequestId] = useState<string | null>(null);
+  const [teamPrompt, setTeamPrompt] = useState<Prompt<DeveloperTeam[]> | null>(null);
+  const [selectedTeamId, setSelectedTeamId] = useState("");
+  const [selectedTeam, setSelectedTeam] = useState<DeveloperTeam | null>(null);
+  const [listenersReady, setListenersReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const signInPending = useRef(false);
+  const [tfaFailed, setTfaFailed] = useState(false);
   const [tfaCode, setTfaCode] = useState<string>("");
   const [addAccountOpen, setAddAccountOpen] = useState<boolean>(false);
   const [anisetteServer] = useStore<string>(
     "anisetteServer3-1",
     "mac-ani.jkcoxson.com",
   );
-  const [certs, setCerts] = useState<Certificate[] | null>(null);
+  const [certPrompt, setCertPrompt] = useState<Prompt<Certificate[]> | null>(null);
   const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
-  const [chooseCertsOpen, setChooseCertsOpen] = useState<boolean>(false);
   const { err } = useError();
 
   useEffect(() => {
     let getLoggedInAs = async () => {
-      let account = await invoke<string | null>("logged_in_as");
-      setLoggedInAs(account);
+      const account = await invoke<AccountInfo | null>("get_account_info");
+      setSelectedTeam(account?.team ?? null);
+      setLoggedInAs(account?.email ?? null);
     };
     let getStoredIds = async () => {
       const store = await storePromise;
@@ -50,52 +74,116 @@ export const AppleID = ({
       setStoredIds(ids);
     };
 
-    getLoggedInAs();
-    getStoredIds();
+    void getLoggedInAs().catch((e) => err(t("apple_id.login_failed"), e));
+    void getStoredIds().catch((e) => err(t("apple_id.login_failed"), e));
   }, [forceUpdateIds]);
 
   useEffect(() => {
-    setSelectedSerials(certs?.map((c) => c.serialNumber) ?? []);
-  }, [certs]);
+    let disposed = false;
+    const cleanup: (() => void)[] = [];
 
-  const listenerAdded = useRef<boolean>(false);
-  const unlisten = useRef<() => void>(() => {});
+    const register = (registration: Promise<() => void>) =>
+      registration.then((unlisten) => {
+        if (disposed) unlisten();
+        else cleanup.push(unlisten);
+      });
 
-  useEffect(() => {
-    if (!listenerAdded.current) {
-      (async () => {
-        const unlistenFn = await listen("2fa-required", () => {
-          setTfaOpen(true);
-        });
-        unlisten.current = unlistenFn;
-      })();
-      listenerAdded.current = true;
-    }
+    void Promise.all([
+      register(listen<Prompt<{ lastError: string | null }>>("2fa-required", ({ payload }) => {
+        if (disposed) return;
+        setTfaCode("");
+        setTfaFailed(Boolean(payload.data.lastError));
+        setTfaRequestId(payload.requestId);
+      })),
+      register(listen<Prompt<DeveloperTeam[]>>("team-selection-required", ({ payload }) => {
+        if (disposed) return;
+        setSelectedTeamId("");
+        setTeamPrompt(payload);
+      })),
+      register(listen<Prompt<Certificate[]>>("max-certs-reached", ({ payload }) => {
+        if (disposed) return;
+        setSelectedSerials([]);
+        setCertPrompt(payload);
+      })),
+      register(listen<string>("apple-id-prompt-closed", ({ payload }) => {
+        if (disposed) return;
+        setTfaRequestId((id) => id === payload ? null : id);
+        setTeamPrompt((request) => request?.requestId === payload ? null : request);
+        setCertPrompt((request) => request?.requestId === payload ? null : request);
+      })),
+    ]).then(() => {
+      if (!disposed) setListenersReady(true);
+    }).catch(() => {
+      if (!disposed) toast.error(t("apple_id.prompt_failed"));
+    });
+
     return () => {
-      unlisten.current();
+      disposed = true;
+      cleanup.forEach((unlisten) => unlisten());
     };
   }, []);
 
-  const certListenerAdded = useRef<boolean>(false);
-  const certUnlisten = useRef<() => void>(() => {});
+  const signIn = (command: "login_new" | "login_stored", args: Record<string, unknown>) => {
+    if (!listenersReady || signInPending.current) return;
+    signInPending.current = true;
+    setSigningIn(true);
 
-  useEffect(() => {
-    if (!certListenerAdded.current) {
-      (async () => {
-        const unlistenFn = await listen<Certificate[]>(
-          "max-certs-reached",
-          (certs) => {
-            setCerts(certs.payload);
-          },
-        );
-        certUnlisten.current = unlistenFn;
-      })();
-      certListenerAdded.current = true;
-    }
-    return () => {
-      certUnlisten.current();
+    const promise = async () => {
+      try {
+        await invoke(command, { ...args, anisetteServer });
+        const account = await invoke<AccountInfo | null>("get_account_info");
+        setSelectedTeam(account?.team ?? null);
+        setLoggedInAs(account?.email ?? null);
+        setAddAccountOpen(false);
+        setForceUpdateIds((v) => v + 1);
+      } finally {
+        signInPending.current = false;
+        setSigningIn(false);
+        setTfaRequestId(null);
+        setTfaCode("");
+        setTeamPrompt(null);
+        setPasswordInput("");
+      }
     };
-  }, []);
+    toast.promise(promise, {
+      loading: t("apple_id.logging_in"),
+      success: t("apple_id.logged_in_success"),
+      error: (e) =>
+        e?.type === "canceled" ? t("apple_id.selection_canceled") : err(t("apple_id.login_failed"), e),
+    });
+  };
+
+  const signOut = (changeTeam: boolean) => {
+    const promise = async () => {
+      await invoke("invalidate_account");
+      if (changeTeam && loggedInAs) {
+        const savedEmail = storedIds.find((email) => email.toLowerCase() === loggedInAs);
+        setEmailInput(savedEmail ?? loggedInAs);
+        setAddAccountOpen(!savedEmail);
+        setPasswordInput("");
+        setSaveCredentials(false);
+        setLoggedInAs(null);
+        setSelectedTeam(null);
+        if (savedEmail) signIn("login_stored", { email: savedEmail });
+      } else {
+        setLoggedInAs(null);
+        setSelectedTeam(null);
+      }
+    };
+    toast.promise(promise, {
+      loading: t("apple_id.signing_out"),
+      error: (e) => err(t("apple_id.sign_out_failed"), e),
+      success: t("apple_id.signed_out_success"),
+    });
+  };
+
+  const respond = async (event: string, requestId: string, data: string | string[] | null) => {
+    try {
+      await emit(event, { requestId, data });
+    } catch {
+      toast.error(t("apple_id.prompt_failed"));
+    }
+  };
 
   return (
     <>
@@ -106,22 +194,23 @@ export const AppleID = ({
             <div className="logged-info">
               <span className="logged-label">{t("apple_id.logged_in_as")}</span>
               <span className="logged-value">{loggedInAs}</span>
+              {selectedTeam && (
+                <>
+                  <span className="logged-label">{t("apple_id.developer_team")}</span>
+                  <span className="logged-value">{selectedTeam.name ?? t("apple_id.unknown")}</span>
+                  <span className="logged-label">{t("apple_id.team_id")}</span>
+                  <span className="logged-value">{selectedTeam.teamId}</span>
+                </>
+              )}
             </div>
             <div className="action-row">
+              <button type="button" className="action-button" onClick={() => signOut(true)}>
+                {t("apple_id.change_team")}
+              </button>
               <button
                 type="button"
                 className="action-button danger"
-                onClick={async () => {
-                  let promise = async () => {
-                    await invoke("invalidate_account");
-                    setForceUpdateIds((v) => v + 1);
-                  };
-                  toast.promise(promise, {
-                    loading: t("apple_id.signing_out"),
-                    error: (e) => err(t("apple_id.sign_out_failed"), e),
-                    success: t("apple_id.signed_out_success"),
-                  });
-                }}
+                onClick={() => signOut(false)}
               >
                 {t("apple_id.sign_out")}
               </button>
@@ -140,20 +229,8 @@ export const AppleID = ({
                       <button
                         type="button"
                         className="action-button primary"
-                        onClick={() => {
-                          let promise = async () => {
-                            await invoke("login_stored", {
-                              email: id,
-                              anisetteServer,
-                            });
-                            setForceUpdateIds((v) => v + 1);
-                          };
-                          toast.promise(promise, {
-                            loading: t("apple_id.logging_in"),
-                            success: t("apple_id.logged_in_success"),
-                            error: (e) => err(t("apple_id.login_failed"), e),
-                          });
-                        }}
+                        disabled={signingIn || !listenersReady}
+                        onClick={() => signIn("login_stored", { email: id })}
                       >
                         {t("apple_id.sign_in")}
                       </button>
@@ -161,6 +238,7 @@ export const AppleID = ({
                     <button
                       type="button"
                       className="action-button danger"
+                      disabled={signingIn}
                       onClick={async () => {
                         let promise = async () => {
                           await invoke("delete_account", { email: id });
@@ -191,8 +269,7 @@ export const AppleID = ({
             </div>
           </div>
         )}
-        {((loggedInAs === null && storedIds.length === 0) ||
-          addAccountOpen) && (
+        {!loggedInAs && (storedIds.length === 0 || addAccountOpen) && (
           <div className="new-login">
             {storedIds.length > 0 && <h3>{t("apple_id.new_login")}</h3>}
             <form
@@ -203,23 +280,10 @@ export const AppleID = ({
                   toast.warning(t("apple_id.enter_email_password"));
                   return;
                 }
-                // if (!emailInput.includes("@")) {
-                //   toast.warning(t("apple_id.valid_email"));
-                //   return;
-                // }
-                let promise = async () => {
-                  await invoke("login_new", {
-                    email: emailInput,
-                    password: passwordInput,
-                    saveCredentials: saveCredentials,
-                    anisetteServer,
-                  });
-                  setForceUpdateIds((v) => v + 1);
-                };
-                toast.promise(promise, {
-                  loading: t("apple_id.logging_in"),
-                  success: t("apple_id.logged_in_success"),
-                  error: (e) => err(t("apple_id.login_failed"), e),
+                signIn("login_new", {
+                  email: emailInput,
+                  password: passwordInput,
+                  saveCredentials: saveCredentials && !noKeyringAvailable,
                 });
               }}
             >
@@ -252,9 +316,12 @@ export const AppleID = ({
                   </label>
                 </div>
               )}
-              <button type="submit">{t("apple_id.login")}</button>
+              <button type="submit" disabled={signingIn || !listenersReady}>
+                {t("apple_id.login")}
+              </button>
               {addAccountOpen && storedIds.length > 0 && (
                 <button
+                  type="button"
                   onClick={() => {
                     setAddAccountOpen(false);
                   }}
@@ -266,23 +333,24 @@ export const AppleID = ({
           </div>
         )}
       </div>
-      <Modal sizeFit isOpen={tfaOpen} zIndex={2000}>
+      <Modal sizeFit isOpen={tfaRequestId !== null} zIndex={2000}>
         <h2>{t("apple_id.two_factor_title")}</h2>
         <p>{t("apple_id.two_factor_prompt")}</p>
+        {tfaFailed && <p role="alert">{t("apple_id.verification_failed")}</p>}
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (tfaCode.length !== 6) {
+            if (!/^\d{6}$/.test(tfaCode)) {
               toast.warning(t("apple_id.valid_6digit"));
               return;
             }
-            await emit("2fa-recieved", tfaCode);
-            setTfaOpen(false);
-            setTfaCode("");
+            if (tfaRequestId) await respond("2fa-response", tfaRequestId, tfaCode);
           }}
         >
           <input
             type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
             placeholder={t("apple_id.verification_placeholder")}
             value={tfaCode}
             onChange={(e) => setTfaCode(e.target.value)}
@@ -291,72 +359,78 @@ export const AppleID = ({
           <button type="submit">{t("apple_id.submit")}</button>
         </form>
       </Modal>
-      <Modal sizeFit isOpen={certs !== null} zIndex={2000}>
-        <h2 className="cert-header">{t("apple_id.max_certs_title")}</h2>
-        <p className="certs-desc">{t("apple_id.max_certs_desc")}</p>
-        <p
-          className="certs-see"
-          role="button"
-          tabIndex={0}
-          onClick={() => setChooseCertsOpen((v) => !v)}
-        >
-          {chooseCertsOpen
-            ? t("apple_id.hide_certificate_list")
-            : t("apple_id.choose_what_to_revoke")}
-        </p>
-        {chooseCertsOpen && certs && (
-          <div className="certs-list">
-            {certs.map((cert) => (
-              <div
-                key={cert.serialNumber}
-                className="cert-item"
-                onClick={() => {
-                  setSelectedSerials((prev) => {
-                    if (prev.includes(cert.serialNumber)) {
-                      return prev.filter((s) => s !== cert.serialNumber);
-                    } else {
-                      return [...prev, cert.serialNumber];
-                    }
-                  });
-                }}
-              >
-                <input
-                  type="checkbox"
-                  id={cert.serialNumber}
-                  name={cert.serialNumber}
-                  value={cert.serialNumber}
-                  checked={selectedSerials.includes(cert.serialNumber)}
-                />
-                <label htmlFor={cert.serialNumber}>
-                  {cert.name} - {cert.machineName}
-                </label>
-              </div>
-            ))}
-          </div>
-        )}
+      <Modal sizeFit isOpen={teamPrompt !== null} zIndex={2000}>
+        <h2>{t("apple_id.select_team_title")}</h2>
+        <p>{t("apple_id.select_team_description")}</p>
+        <p>{t("apple_id.personal_team_availability")}</p>
+        <div className="team-list" role="group" aria-label={t("apple_id.developer_team")}>
+          {teamPrompt?.data.map((team) => (
+            <label className="team-option" key={team.teamId}>
+              <input
+                type="radio"
+                name="developer-team"
+                value={team.teamId}
+                checked={selectedTeamId === team.teamId}
+                onChange={() => setSelectedTeamId(team.teamId)}
+              />
+              <span>
+                <strong>{team.name ?? t("apple_id.unknown")}</strong>
+                <span>{t("apple_id.team_id")} · {team.teamId}</span>
+                <span>{t("apple_id.team_type")} · {team.teamType ?? t("apple_id.unknown")}</span>
+                {team.status && <span>{t("apple_id.team_status")} · {team.status}</span>}
+              </span>
+            </label>
+          ))}
+        </div>
         <div className="certs-buttons">
           <button
+            className="action-button"
+            onClick={() => teamPrompt && respond("team-selection-response", teamPrompt.requestId, null)}
+          >
+            {t("common.cancel")}
+          </button>
+          <button
             className="action-button primary"
-            onClick={async () => {
-              await emit(
-                "max-certs-response",
-                selectedSerials.length > 0 ? selectedSerials : null,
-              );
-              setCerts(null);
-              setChooseCertsOpen(false);
-            }}
+            disabled={!teamPrompt?.data.some((team) => team.teamId === selectedTeamId)}
+            onClick={() => teamPrompt && respond("team-selection-response", teamPrompt.requestId, selectedTeamId)}
           >
             {t("apple_id.continue")}
           </button>
+        </div>
+      </Modal>
+      <Modal sizeFit isOpen={certPrompt !== null} zIndex={2000}>
+        <h2 className="cert-header">{t("apple_id.max_certs_title")}</h2>
+        <p className="certs-desc">{t("apple_id.choose_certificates_to_revoke")}</p>
+        <div className="team-list">
+          {certPrompt?.data.map((cert) => (
+            <label className="team-option" key={cert.serialNumber}>
+              <input
+                type="checkbox"
+                checked={selectedSerials.includes(cert.serialNumber)}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setSelectedSerials((prev) => checked
+                    ? [...prev, cert.serialNumber]
+                    : prev.filter((serial) => serial !== cert.serialNumber));
+                }}
+              />
+              <span>{cert.name} · {cert.machineName} · {cert.serialNumber}</span>
+            </label>
+          ))}
+        </div>
+        <div className="certs-buttons">
           <button
-            className="action-button danger"
-            onClick={async () => {
-              await emit("max-certs-response", null);
-              setCerts(null);
-              setChooseCertsOpen(false);
-            }}
+            className="action-button"
+            onClick={() => certPrompt && respond("max-certs-response", certPrompt.requestId, null)}
           >
             {t("common.cancel")}
+          </button>
+          <button
+            className="action-button danger"
+            disabled={selectedSerials.length === 0}
+            onClick={() => certPrompt && respond("max-certs-response", certPrompt.requestId, selectedSerials)}
+          >
+            {t("certificates.revoke")}
           </button>
         </div>
       </Modal>

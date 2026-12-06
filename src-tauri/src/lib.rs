@@ -14,8 +14,8 @@ mod operation;
 
 use crate::{
     account::{
-        delete_account, delete_app_id, get_certificates, invalidate_account, list_app_ids,
-        logged_in_as, login_new, login_stored, reset_anisette_state, revoke_certificate,
+        delete_account, delete_app_id, get_account_info, get_certificates, invalidate_account,
+        list_app_ids, login_new, login_stored, reset_anisette_state, revoke_certificate,
     },
     device::{
         DeviceInfoMutex, PairingCancelToken, cancel_pairing, list_devices, set_selected_device,
@@ -106,7 +106,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             login_new,
             invalidate_account,
-            logged_in_as,
+            get_account_info,
             login_stored,
             delete_account,
             list_devices,
